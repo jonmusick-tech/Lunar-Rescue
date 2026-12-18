@@ -1,21 +1,43 @@
 # Lunar Rescue
 
-A free, ad-free browser tribute to Taito’s 1979 arcade game. Drop the lander from the orbiting mothership, fall through a scrolling meteor belt, touch down gently on a 50, 100, or 150 platform, pick up a stranded astronaut, then climb through alien saucers and dock the open bay.
+A free, ad-free browser tribute to the **1988 Macintosh game *Lunar Rescue***, written by Richard Nygord with art and animation by Mike Saenz. It was developed by Practical Computer Applications and published by XOR Corporation, after an earlier version prepared for Ann Arbor Softworks.
 
 **Play:** https://jonmusick-tech.github.io/Lunar-Rescue/
 
-This is an independent fan game: original code, pixel art, and synthesized audio. It is not affiliated with or endorsed by Taito.
+The year is 2059. Luna’s 26 domed colonies depend on ICE, the Independent Computerized Ecosystem, which runs their air, their trade, and the canyon defenses. Raiders stole the five ICE controlling crystals, hid them in canyon ruins and wrecks, and were destroyed by the haywire defenses. Every ship is now a target. Cut off from the supply routes, the colonies decay unless you resupply them.
+
+Trade food, water, oxygen, medicine, parts, and power cells between the domes. Upgrade the armed cargo lander. Fly the canyons, land gently to salvage, recover all five crystals, and install them to restore the network.
+
+This is an independent fan game: original code, illustration, and synthesized audio. It is not affiliated with or endorsed by Practical Computer Applications, XOR Corporation, Ann Arbor Softworks, Richard Nygord, or Mike Saenz.
+
+## How to play
+
+The lunar map is the campaign. Each dome shows its name and a stability meter. Stability falls in real time while a colony is short of what it needs, and selling those goods restores it and pays a relief bonus. Prices move with stock and demand. Canyon lines show threat, and cyan marks are unconfirmed crystal rumors.
+
+Choosing a connected dome launches a side-scrolling canyon from your dock to theirs. The lander keeps lunar momentum. Cargo makes it heavier. Thrust spends fuel. Land only while the vertical-speed meter reads **SAFE**. Pods, ruins, and wrecks open only while you are touched down on them. A safe landing at the far dome docks you in that colony. Losing a ship drops you at the last safe dock, minus your cargo and a repair fee. Out of ships and credits, the run ends.
+
+Restoring a crystal calms the defense net and unseals the deeper gates. Grimaldi opens after the first crystal. The Langrenus rift opens after the second. Victory is all five crystals installed at any dock.
+
+The shipyard sells concussion missiles, a larger hold, stronger thrusters, a twin laser, a plasma cannon, a shield, a cloak, and reserve hulls. A full hold will not hover until the thrusters are upgraded.
 
 ## Controls
 
+The same page serves desktop and phone, portrait and landscape. During a canyon run the page does not scroll or pinch-zoom.
+
 | Action | Desktop | Phone |
 | --- | --- | --- |
-| Steer | Arrow keys or A / D | LEFT / RIGHT |
-| Drop, retro-thrust, or laser | Space, Up, or W | The large action button |
+| Thrust | Arrow keys or WASD | UP / DOWN / LEFT / RIGHT |
+| Primary weapon | Space | FIRE |
+| Bomb / missile | Shift or B | BOMB |
+| Cloak | C or E | CLOAK |
 | Pause | P | PAUSE |
-| Mute | M or SOUND | SOUND |
-| CRT scanlines | C or CRT | CRT |
+| Mute | M | SOUND |
+| Visual mode | V, or COLOR / 1-BIT | COLOR / 1-BIT |
 
-Touch controls stay on screen in portrait and landscape, without page scrolling or pinch zoom. Land while the descent meter reads SAFE. Used platforms stay closed until all three have been used or the stage is cleared. Six rescues finish the wave. You start with 3 ships and earn one more at 10,000 points.
+**COLOR** is the default deep-space view. **1-BIT** is a high-contrast Macintosh drawing: black ink, white paper, and striped window chrome.
 
-High scores are saved in this browser with `localStorage`. No account, no ads, no login.
+## Saving
+
+Campaign progress and the fastest crystal restorations are stored in this browser with `localStorage`. New Game erases the campaign and keeps those records. No account, no ads, no login.
+
+The game is one self-contained `index.html`, so it loads directly on GitHub Pages.
