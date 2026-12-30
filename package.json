@@ -1,0 +1,12 @@
+{
+  "name": "lunar-rescue",
+  "private": true,
+  "description": "Playwright smoke tests for the Lunar Rescue browser game.",
+  "scripts": {
+    "test": "playwright test",
+    "test:smoke": "playwright test tests/smoke.spec.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1"
+  }
+}
