@@ -96,6 +96,68 @@ test("starts, flies, and lands with no console errors", async ({ page }) => {
   expect(errors, errors.join("\n")).toEqual([]);
 });
 
+test("flies into the altitude danger band, sees the warning, and survives", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(String(err)));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+
+  await page.goto("/");
+  await page.locator("#btn-start").click();
+  if (await page.locator("#howto").isVisible()) await page.locator("#btn-howto-skip").click();
+  await page.evaluate(() => {
+    window.__LUNAR__.setDiff("easy");
+    window.__LUNAR__.launch(1);
+  });
+  await expect(page.locator("#view-flight")).toBeVisible();
+
+  const warned = await page.evaluate(async () => {
+    const api = window.__LUNAR__;
+    const start = performance.now();
+    let sawDanger = false;
+    let sawWarn = false;
+    while (performance.now() - start < 8000) {
+      const state = api.getState();
+      if (state.phase !== "flight" || !state.flight) break;
+      const f = state.flight;
+      if (f.landed) api.setInput({ up: true });
+      else api.setInput({ up: true, right: f.vx < 20 });
+      if (f.inDanger) sawDanger = true;
+      const hud = document.getElementById("h-alt");
+      const banner = document.getElementById("h-banner");
+      if ((hud && /ALT /.test(hud.textContent) && hud.textContent !== "ALT OK") || (banner && !banner.hidden && /ALTITUDE DANGER/.test(banner.textContent))) {
+        sawWarn = true;
+      }
+      if (sawDanger && sawWarn && f.altT > 0.4) {
+        api.setInput({ down: true });
+        await new Promise((r) => setTimeout(r, 700));
+        api.clearInput();
+        const after = api.getState();
+        return {
+          sawDanger,
+          sawWarn,
+          hull: after.hull,
+          dying: after.flight ? after.flight.dying : 0,
+          phase: after.phase,
+          inDanger: after.flight ? after.flight.inDanger : false
+        };
+      }
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    api.clearInput();
+    const end = api.getState();
+    return { timeout: true, sawDanger, sawWarn, hull: end.hull, phase: end.phase };
+  });
+
+  expect(warned.timeout, JSON.stringify(warned)).toBeFalsy();
+  expect(warned.sawDanger).toBeTruthy();
+  expect(warned.sawWarn).toBeTruthy();
+  expect(warned.hull).toBeGreaterThan(0);
+  expect(warned.dying || 0).toBe(0);
+  expect(errors, errors.join("\n")).toEqual([]);
+});
+
 test("pause, resume, and phone-sized header buttons", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (err) => errors.push(String(err)));
@@ -109,7 +171,7 @@ test("pause, resume, and phone-sized header buttons", async ({ page }) => {
   await page.evaluate(() => window.__LUNAR__.launch(1));
   await expect(page.locator("#view-flight")).toBeVisible();
 
-  for (const id of ["#btn-visual", "#btn-quality", "#btn-mute", "#btn-pause", "#btn-new"]) {
+  for (const id of ["#btn-visual", "#btn-quality", "#btn-diff", "#btn-mute", "#btn-pause", "#btn-new"]) {
     const box = await page.locator(id).boundingBox();
     expect(box.height, id).toBeGreaterThanOrEqual(44);
     expect(box.width, id).toBeGreaterThanOrEqual(44);

@@ -34,7 +34,9 @@ The same page serves desktop and phone, portrait and landscape. A short skippabl
 | Mute | M | SOUND |
 | Visual mode | V, or COLOR / 1-BIT | COLOR / 1-BIT |
 
-**COLOR** is the default deep-space view. **1-BIT** is a high-contrast Macintosh drawing: black ink, white paper, and striped window chrome. **HIGH / LOW** sets graphics quality. Phones start on LOW so a mid-range Android stays smooth; switch to HIGH for richer parallax, lighting, and particles.
+**COLOR** is the default deep-space view. **1-BIT** is a high-contrast Macintosh drawing: black ink, white paper, and striped window chrome. **HIGH / LOW** sets graphics quality. Phones start on LOW so a mid-range Android stays smooth; switch to HIGH for richer parallax, lighting, and particles. **EASY / NORM** sets canyon difficulty. Easy gives a longer altitude warning and lighter sky-laser hits.
+
+The canyon is open to a black starry sky. Earth and the sun sit overhead. Stay below the red altitude band. Climbing into it shows a warning and a short countdown before sky lasers fire.
 
 ## Saving
 
