@@ -22,7 +22,7 @@ The shipyard sells concussion missiles, a larger hold, stronger thrusters, a twi
 
 ## Controls
 
-The same page serves desktop and phone, portrait and landscape. During a canyon run the page does not scroll or pinch-zoom.
+The same page serves desktop and phone, portrait and landscape. A short skippable how-to appears on the first campaign. During a canyon run the page does not scroll or pinch-zoom.
 
 | Action | Desktop | Phone |
 | --- | --- | --- |
@@ -34,10 +34,20 @@ The same page serves desktop and phone, portrait and landscape. During a canyon 
 | Mute | M | SOUND |
 | Visual mode | V, or COLOR / 1-BIT | COLOR / 1-BIT |
 
-**COLOR** is the default deep-space view. **1-BIT** is a high-contrast Macintosh drawing: black ink, white paper, and striped window chrome.
+**COLOR** is the default deep-space view. **1-BIT** is a high-contrast Macintosh drawing: black ink, white paper, and striped window chrome. **HIGH / LOW** sets graphics quality. Phones start on LOW so a mid-range Android stays smooth; switch to HIGH for richer parallax, lighting, and particles.
 
 ## Saving
 
 Campaign progress and the fastest crystal restorations are stored in this browser with `localStorage`. New Game erases the campaign and keeps those records. No account, no ads, no login.
 
 The game is one self-contained `index.html`, so it loads directly on GitHub Pages.
+
+## Tests
+
+```bash
+npm install
+npx playwright install chromium
+npm test
+```
+
+The smoke tests start a campaign on a phone viewport and a desktop viewport, fly a canyon, land, and fail on console errors.
