@@ -334,6 +334,7 @@ body.classic .stabbar { background: #fff; border: 1px solid #000; }
     <div class="spacer"></div>
     <button id="btn-visual" type="button" aria-pressed="false">COLOR</button>
     <button id="btn-quality" type="button" aria-pressed="true">HIGH</button>
+    <button id="btn-diff" type="button" aria-pressed="false">NORM</button>
     <button id="btn-mute" type="button" aria-pressed="false">SOUND</button>
     <button id="btn-pause" type="button" disabled>PAUSE</button>
     <button id="btn-new" type="button">NEW</button>
@@ -349,7 +350,7 @@ body.classic .stabbar { background: #fff; border: 1px solid #000; }
           <button id="btn-start" class="go" type="button">NEW GAME</button>
           <button id="btn-howto-open" type="button">HOW TO PLAY</button>
         </div>
-        <p class="help" id="title-help">Phone: tap LAUNCH, hold UP to lift off, RIGHT to fly, FIRE to shoot. Desktop: arrows or WASD, Space fires. Land while the meter reads SAFE. Salvage only while touched down.</p>
+        <p class="help" id="title-help">Phone: tap LAUNCH, hold UP to lift off, RIGHT to fly, FIRE to shoot. Desktop: arrows or WASD, Space fires. Stay below the red altitude band. Land while the meter reads SAFE. Salvage only while touched down.</p>
         <p class="fine">FREE · NO ADS · NO LOGIN. Original code and audio. Not affiliated with Practical Computer Applications, XOR, Ann Arbor Softworks, Richard Nygord, or Mike Saenz.</p>
         <div class="score-block">
           <p class="eyebrow">FASTEST RESTORATIONS</p>
@@ -372,6 +373,7 @@ body.classic .stabbar { background: #fff; border: 1px solid #000; }
             <div id="h-mass">MASS 1.00</div>
             <div id="h-cloak">NO CLOAK</div>
             <div id="h-chaos">BERSERK</div>
+            <div id="h-alt">ALT OK</div>
           </div>
           <div id="h-banner" hidden></div>
           <div class="hud-bot">
@@ -412,6 +414,7 @@ body.classic .stabbar { background: #fff; border: 1px solid #000; }
     <ol>
       <li>On the map, buy what a neighbor needs, then tap LAUNCH. Trade only while docked.</li>
       <li>Hold UP to lift off. LEFT and RIGHT fly the canyon. FIRE shoots. BOMB drops a missile.</li>
+      <li>Stay below the red altitude band. Climbing too high draws sky lasers after a short warning.</li>
       <li>Land only while the meter reads SAFE. Touch down on a wreck to salvage. Land at the far dome to dock.</li>
       <li>PAUSE is in the header. SOUND mutes. COLOR / 1-BIT switches the Macintosh look.</li>
     </ol>
@@ -521,6 +524,9 @@ const SCALE = 2;
 const GRAV = 48;
 const SAFE_VY = 46;
 const SAFE_VX = 64;
+const SKY_LIMIT = 10;
+const DANGER_Y = 74;
+const DANGER_Y_EASY = 60;
 const SH_W = 40;
 const SH_H = 26;
 const PAD_Y = 200;
@@ -539,6 +545,7 @@ const S = {
   overlay: false,
   visual: "color",
   quality: "high",
+  diff: "normal",
   selected: 0,
   tab: "market",
   campaign: null,
@@ -720,7 +727,7 @@ const audio = (function () {
       if (master && ctx) master.gain.setTargetAtTime(muted ? 0 : 0.8, ctx.currentTime, 0.03);
       try {
         const prev = JSON.parse(localStorage.getItem(SET_KEY) || "{}") || {};
-        localStorage.setItem(SET_KEY, JSON.stringify({ muted: muted, visual: S.visual, quality: S.quality, taught: !!prev.taught }));
+        localStorage.setItem(SET_KEY, JSON.stringify({ muted: muted, visual: S.visual, quality: S.quality, diff: S.diff, taught: !!prev.taught }));
       } catch (err) { /* ignore */ }
     },
     toggle() { this.unlock(); this.setMuted(!muted); return muted; },
@@ -803,7 +810,7 @@ function freshCampaign() {
 function saveSettings() {
   try {
     const prev = loadJSON(SET_KEY, {}) || {};
-    localStorage.setItem(SET_KEY, JSON.stringify({ muted: audio.isMuted(), visual: S.visual, quality: S.quality, taught: !!prev.taught || !!(S.campaign && S.campaign.taught) }));
+    localStorage.setItem(SET_KEY, JSON.stringify({ muted: audio.isMuted(), visual: S.visual, quality: S.quality, diff: S.diff, taught: !!prev.taught || !!(S.campaign && S.campaign.taught) }));
   } catch (err) { /* ignore */ }
 }
 function saveCampaign(force) {
@@ -954,11 +961,11 @@ function terrainFloor(x, pads, seed) {
   }
   return y;
 }
-function terrainCeil(x, seed) {
-  const base = 16 + Math.sin(x * 0.016 + seed) * 6;
-  const spike = Math.pow(Math.max(0, Math.sin(x * 0.045 + seed * 2)), 10) * 22;
-  return base + spike;
-}
+function easyMode() { return S.diff === "easy"; }
+function dangerLine() { return easyMode() ? DANGER_Y_EASY : DANGER_Y; }
+function graceSeconds() { return easyMode() ? 3.4 : 2.6; }
+function skyLaserDamage() { return easyMode() ? 6 : 11; }
+function skyLaserGap() { return easyMode() ? 1.4 : 0.9; }
 function buildFlight(edge, originId, destId) {
   const rng = mulberry32(hashStr(edge.id + ":canyon:" + originId));
   const threat = edge.threat;
@@ -1051,6 +1058,10 @@ function buildFlight(edge, originId, destId) {
     cloakT: 0,
     cloakCd: 0,
     shotCd: 0,
+    altT: 0,
+    altLock: 0,
+    altShotCd: 0,
+    altWarned: false,
     hurtT: 0,
     dying: 0,
     dockT: 0,
@@ -1135,6 +1146,47 @@ function damageShip(n) {
     f.landed = false;
     burst(f, f.x, f.y, 28, "#ff7848", 90);
     audio.explode();
+  }
+}
+function updateAltitudeDefense(f, dt) {
+  if (!f || f.dying || f.landed || f.y >= dangerLine()) {
+    if (f) {
+      f.altT = 0;
+      f.altLock = 0;
+      f.altShotCd = 0;
+      f.altWarned = false;
+    }
+    return;
+  }
+  if (!f.altWarned) {
+    f.altWarned = true;
+    audio.warning();
+    toast("Altitude danger. Drop below the red band.");
+  }
+  f.altT += dt;
+  const grace = graceSeconds();
+  f.altLock = clamp(f.altT / grace, 0, 1);
+  if (f.altT < grace) {
+    f.banner = "ALTITUDE DANGER  " + Math.max(1, Math.ceil(grace - f.altT)) + "s";
+    f.bannerT = 0.25;
+    return;
+  }
+  f.altShotCd -= dt;
+  if (f.altShotCd <= 0) {
+    f.bolts.push({
+      x: f.x + (Math.random() * 16 - 8),
+      y: 6,
+      vx: f.vx * 0.08,
+      vy: 200,
+      dmg: skyLaserDamage(),
+      grav: 0,
+      life: 1.5,
+      r: 2.6
+    });
+    f.altShotCd = skyLaserGap();
+    audio.turret();
+    f.banner = "SKY LASER";
+    f.bannerT = 0.55;
   }
 }
 function fireScale() { return 0.72 + chaosOf(S.campaign.crystalsInstalled) * 0.9; }
@@ -1350,12 +1402,11 @@ function simFlight(dt) {
       terrainFloor(f.x, f.pads, f.seed),
       terrainFloor(f.x + 10, f.pads, f.seed)
     );
-    const ceil = terrainCeil(f.x, f.seed);
-    if (f.y - SH_H / 2 < ceil) {
-      f.y = ceil + SH_H / 2 + 1;
-      if (f.vy < 0) f.vy = 8;
-      damageShip(6);
+    if (f.y - SH_H / 2 < SKY_LIMIT) {
+      f.y = SKY_LIMIT + SH_H / 2;
+      if (f.vy < 0) f.vy = 6;
     }
+    updateAltitudeDefense(f, dt);
     const feet = f.y + SH_H / 2;
     const padNow = padUnder(f, f.x);
     const capture = padNow && f.vy >= 0 && f.vy <= SAFE_VY && Math.abs(f.vx) <= SAFE_VX && feet >= padNow.y - 12;
@@ -1430,7 +1481,8 @@ function simFlight(dt) {
     const los = dist < 230 && !cloaked;
     if (los) t.wait -= dt;
     else if (t.wait < 0.45) t.wait = 0.45;
-    if (los && t.wait <= 0) {
+    const highHold = !f.landed && f.y < dangerLine() && f.altT < graceSeconds();
+    if (los && t.wait <= 0 && !highHold) {
       const aim = Math.atan2(dy, dx);
       if (t.kind === "laser") {
         f.bolts.push({ x: t.x, y: t.y - 16, vx: Math.cos(aim) * 165, vy: Math.sin(aim) * 165, dmg: 12, grav: 0, life: 2.4, r: 2.4 });
@@ -1459,7 +1511,8 @@ function simFlight(dt) {
     d.y = d.baseY + Math.sin(d.phase * 1.7) * 16;
     if (d.x < 280 || d.x > f.width - 280) d.vx *= -1;
     d.cd -= dt;
-    if (!cloaked && d.cd <= 0 && Math.abs(d.x - f.x) < 220 && Math.abs(d.y - f.y) < 90) {
+    const highHold = !f.landed && f.y < dangerLine() && f.altT < graceSeconds();
+    if (!cloaked && !highHold && d.cd <= 0 && Math.abs(d.x - f.x) < 220 && Math.abs(d.y - f.y) < 90) {
       const a = Math.atan2(f.y - d.y, f.x - d.x);
       f.bolts.push({ x: d.x, y: d.y, vx: Math.cos(a) * 150, vy: Math.sin(a) * 150, dmg: 10, grav: 0, life: 2.2, r: 2.2 });
       d.cd = 1.7 / scale;
@@ -1474,10 +1527,9 @@ function simFlight(dt) {
     m.ang += dt;
     m.x += Math.sin(m.ang * 0.9) * 10 * dt;
     const floor = terrainFloor(m.x, f.pads, f.seed);
-    const ceil = terrainCeil(m.x, f.seed);
     m.y += Math.cos(m.ang * 0.7) * 12 * dt;
     if (m.y > floor - 22) m.y = floor - 22;
-    if (m.y < ceil + 14) m.y = ceil + 14;
+    if (m.y < 28) m.y = 28;
   });
   f.mines = f.mines.filter((m) => {
     if (Math.hypot(m.x - f.x, m.y - f.y) < 16) {
@@ -1650,7 +1702,7 @@ function renderFlight() {
     if (hi) drawRidge(f, mono, 0.38, "#1c2738", 16);
     drawRidge(f, mono, 0.55, hi ? "#243044" : "#1b2433", 12);
   }
-  drawCeiling(f, mono, hi);
+  drawDangerBand(f, mono);
   drawDome(f, f.pads[0], colony(f.originId).short, mono, false, hi);
   drawDome(f, f.pads[f.pads.length - 1], colony(f.destId).short, mono, true, hi);
   drawFloor(f, mono, hi);
@@ -1663,6 +1715,7 @@ function renderFlight() {
   f.shots.forEach((s) => drawShot(s, mono, hi));
   f.bombs.forEach((b) => drawBombShot(b, mono, hi));
   if (!f.dying) drawShip(f, mono, hi);
+  drawAltLock(f, mono);
   f.bursts.forEach((b) => {
     ctx.globalAlpha = Math.max(0, b.life / b.max);
     ctx.strokeStyle = mono ? "#000" : "#ffe1b0";
@@ -1714,55 +1767,57 @@ function drawSky(f, mono, hi) {
     return;
   }
   const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-  sky.addColorStop(0, "#050814");
-  sky.addColorStop(0.38, "#15243c");
-  sky.addColorStop(0.68, "#3a3148");
-  sky.addColorStop(0.86, "#6a4334");
-  sky.addColorStop(1, "#1a120e");
+  sky.addColorStop(0, "#010208");
+  sky.addColorStop(0.42, "#070b16");
+  sky.addColorStop(0.72, "#1a2234");
+  sky.addColorStop(0.9, "#3a2a24");
+  sky.addColorStop(1, "#16110e");
   ctx.fillStyle = sky;
   ctx.fillRect(f.cam - 10, -20, VIEW_W + 20, VIEW_H + 40);
+  const earthX = f.cam + 78;
+  const earthY = 30;
   if (hi) {
-    const haze = ctx.createRadialGradient(f.cam + 318, 34, 4, f.cam + 318, 34, 70);
+    const haze = ctx.createRadialGradient(f.cam + 318, 26, 4, f.cam + 318, 26, 70);
     haze.addColorStop(0, "rgba(255, 214, 160, .22)");
     haze.addColorStop(1, "rgba(255, 214, 160, 0)");
     ctx.fillStyle = haze;
     ctx.fillRect(f.cam + 240, -10, 160, 100);
-    const earthX = f.cam + 78;
-    const earth = ctx.createRadialGradient(earthX - 4, 36, 3, earthX, 40, 16);
-    earth.addColorStop(0, "#d7f0ff");
-    earth.addColorStop(0.35, "#4aa0d8");
-    earth.addColorStop(0.7, "#1d5f8a");
-    earth.addColorStop(1, "#0b2a44");
-    ctx.fillStyle = earth;
-    ctx.beginPath();
-    ctx.arc(earthX, 40, 15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(90, 170, 90, .55)";
-    ctx.beginPath();
-    ctx.ellipse(earthX - 3, 38, 5, 3.2, 0.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,.28)";
-    ctx.beginPath();
-    ctx.ellipse(earthX + 4, 44, 4, 2, -0.3, 0, Math.PI * 2);
-    ctx.fill();
   }
+  const earth = ctx.createRadialGradient(earthX - 4, earthY - 4, 3, earthX, earthY, 16);
+  earth.addColorStop(0, "#d7f0ff");
+  earth.addColorStop(0.35, "#4aa0d8");
+  earth.addColorStop(0.7, "#1d5f8a");
+  earth.addColorStop(1, "#0b2a44");
+  ctx.fillStyle = earth;
+  ctx.beginPath();
+  ctx.arc(earthX, earthY, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(90, 170, 90, .55)";
+  ctx.beginPath();
+  ctx.ellipse(earthX - 3, earthY - 2, 5, 3.2, 0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.28)";
+  ctx.beginPath();
+  ctx.ellipse(earthX + 4, earthY + 4, 4, 2, -0.3, 0, Math.PI * 2);
+  ctx.fill();
   const sunX = f.cam + 330;
+  const sunY = 24;
   if (hi) {
-    const glow = ctx.createRadialGradient(sunX, 28, 4, sunX, 28, 28);
+    const glow = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 28);
     glow.addColorStop(0, "rgba(255, 244, 214, .55)");
     glow.addColorStop(1, "rgba(255, 244, 214, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(sunX, 28, 28, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, 28, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.fillStyle = "#f3efe4";
   ctx.beginPath();
-  ctx.arc(sunX, 28, 12, 0, Math.PI * 2);
+  ctx.arc(sunX, sunY, 12, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = "rgba(8,16,28,.35)";
   ctx.beginPath();
-  ctx.arc(sunX + 4, 26, 10, 0, Math.PI * 2);
+  ctx.arc(sunX + 4, sunY - 2, 10, 0, Math.PI * 2);
   ctx.fill();
 }
 function drawStarfield(f, mono, hi) {
@@ -1795,37 +1850,36 @@ function drawRidge(f, mono, parallax, color, amp) {
   ctx.fill();
   ctx.globalAlpha = 1;
 }
-function drawCeiling(f, mono, hi) {
+function drawDangerBand(f, mono) {
+  const y = dangerLine();
+  ctx.fillStyle = mono ? "rgba(0,0,0,.08)" : "rgba(180, 30, 24, .18)";
+  ctx.fillRect(f.cam - 4, 0, VIEW_W + 8, y);
+  ctx.strokeStyle = mono ? "#000" : "#ff6a5a";
+  ctx.setLineDash(mono ? [3, 3] : [6, 4]);
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.moveTo(f.cam - 4, 0);
-  const step = hi ? 2 : 3;
-  for (let x = f.cam - 4; x <= f.cam + VIEW_W + 4; x += step) ctx.lineTo(x, terrainCeil(x, f.seed));
-  ctx.lineTo(f.cam + VIEW_W + 4, 0);
-  ctx.closePath();
-  if (mono) {
-    ctx.fillStyle = "#000";
-    ctx.fill();
-    return;
-  }
-  const g = ctx.createLinearGradient(0, 0, 0, 86);
-  g.addColorStop(0, "#07090f");
-  g.addColorStop(0.55, "#2a2624");
-  g.addColorStop(1, "#4a3c32");
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.strokeStyle = hi ? "#f0dcc4" : "#d9c7b0";
-  ctx.lineWidth = hi ? 1.4 : 1;
+  ctx.moveTo(f.cam - 4, y);
+  ctx.lineTo(f.cam + VIEW_W + 4, y);
   ctx.stroke();
-  if (hi) {
-    ctx.strokeStyle = "rgba(255, 214, 170, .28)";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = "rgba(20, 16, 14, .35)";
-    for (let x = Math.floor((f.cam - 4) / 18) * 18; x < f.cam + VIEW_W; x += 18) {
-      const y = terrainCeil(x, f.seed);
-      ctx.fillRect(x, y - 1, 8, 2);
-    }
-  }
+  ctx.setLineDash([]);
+  ctx.fillStyle = mono ? "#000" : "#ffb0a4";
+  ctx.font = "700 7px sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("ALTITUDE DANGER", f.cam + 8, y - 4);
+}
+function drawAltLock(f, mono) {
+  if (!f || f.landed || f.dying || f.y >= dangerLine()) return;
+  ctx.strokeStyle = mono ? "#000" : (f.altLock >= 1 ? "#ff4d3a" : "#ffc14a");
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(f.x, 4);
+  ctx.lineTo(f.x, f.y - 12);
+  ctx.stroke();
+  ctx.fillStyle = mono ? "#000" : "#ffe7b0";
+  ctx.font = "700 8px sans-serif";
+  ctx.textAlign = "center";
+  const left = Math.max(0, graceSeconds() - f.altT);
+  ctx.fillText(f.altLock >= 1 ? "LOCK" : left.toFixed(1) + "s", f.x, 14);
 }
 function drawFloor(f, mono, hi) {
   ctx.beginPath();
@@ -2355,6 +2409,15 @@ function showPhase() {
 function defaultQuality() {
   return (window.matchMedia("(pointer: coarse)").matches || window.innerWidth <= 900) ? "low" : "high";
 }
+function setDiff(mode) {
+  S.diff = mode === "easy" ? "easy" : "normal";
+  const btn = document.getElementById("btn-diff");
+  if (btn) {
+    btn.textContent = S.diff === "easy" ? "EASY" : "NORM";
+    btn.setAttribute("aria-pressed", S.diff === "easy" ? "true" : "false");
+  }
+  saveSettings();
+}
 function setQuality(mode) {
   S.quality = mode === "low" ? "low" : "high";
   document.body.classList.toggle("gfx-low", S.quality === "low");
@@ -2574,7 +2637,7 @@ function intelHTML() {
   return '<div class="yard"><div class="hint">ICE aggression ' + Math.round(chaosOf(S.campaign.crystalsInstalled) * 100) + "%. Restoring a crystal calms every canyon and unseals the deep gates. Grimaldi opens at 1 crystal. Langrenus opens at 2. Victory is all 5, installed at any dock.</div>"
     + '<div class="card"><h3>Crisis watch</h3><p>' + (crisis || "No colony is critical.") + "</p><p>Ignoring a shortage lets stability fall in real time. Selling what they lack restores it. Six dark colonies end the campaign.</p></div>"
     + rumors
-    + '<div class="card"><h3>Flight notes</h3><p>Horizontal and vertical thrust, with weight from cargo. The SAFE meter is vertical speed. Touch down on a pad to open a pod, ruin, or wreck. Dock by landing at the far dome. Retreat by landing back at the launch pad, or call a tow for 180 cr while down.</p></div></div>';
+    + '<div class="card"><h3>Flight notes</h3><p>The canyon is open to a black sky. Stay below the red altitude band. Climbing into it starts a warning and countdown; sky lasers then hit for damage, not instant death. EASY gives a longer warning and lighter hits. Horizontal and vertical thrust, with weight from cargo. The SAFE meter is vertical speed. Touch down on a pad to open a pod, ruin, or wreck. Dock by landing at the far dome. Retreat by landing back at the launch pad, or call a tow for 180 cr while down.</p></div></div>';
 }
 function liveUpdate() {
   if (S.phase !== "hub" || !S.campaign) return;
@@ -2621,6 +2684,15 @@ function updateFlightHud() {
   document.getElementById("h-mass").textContent = "MASS " + mass.toFixed(2) + (mass > 1.7 ? " HEAVY" : "");
   document.getElementById("h-shield").textContent = c.shield ? "SHIELD " + Math.round(c.shieldHp) : "NO SHIELD";
   document.getElementById("h-chaos").textContent = chaosName(c.crystalsInstalled);
+  const alt = document.getElementById("h-alt");
+  if (!f.landed && f.y < dangerLine()) {
+    const left = Math.max(0, graceSeconds() - f.altT);
+    alt.textContent = f.altLock >= 1 ? "ALT LOCK" : "ALT " + left.toFixed(1) + "s";
+    alt.style.color = "#ffb0a4";
+  } else {
+    alt.textContent = "ALT OK";
+    alt.style.color = "";
+  }
   const cloak = document.getElementById("h-cloak");
   if (!c.cloak) cloak.textContent = "NO CLOAK";
   else if (f.cloakT > 0) cloak.textContent = "CLOAK " + f.cloakT.toFixed(1) + "s";
@@ -3009,6 +3081,7 @@ function snapshot() {
     paused: S.paused,
     visual: S.visual,
     quality: S.quality,
+    diff: S.diff,
     muted: audio.isMuted(),
     colonies: COLONIES.length,
     title: document.title
@@ -3038,6 +3111,10 @@ function snapshot() {
     x: f.x, y: f.y, vx: f.vx, vy: f.vy, landed: f.landed, facing: f.facing,
     cloak: f.cloakT, fuel: c.fuel, hull: c.hull, mass: massOf(c),
     groundDist: floor - (f.y + SH_H / 2),
+    dangerY: dangerLine(),
+    altT: f.altT,
+    altLock: f.altLock,
+    inDanger: !f.landed && f.y < dangerLine(),
     width: f.width, shotsFired: f.shotsFired, bombs: c.bombs,
     dying: f.dying, destId: f.destId, originId: f.originId,
     safeVy: SAFE_VY,
@@ -3074,6 +3151,7 @@ document.getElementById("btn-howto-skip").addEventListener("click", () => { audi
 document.getElementById("btn-mute").addEventListener("click", () => { audio.toggle(); syncMute(); });
 document.getElementById("btn-visual").addEventListener("click", () => { audio.unlock(); setVisual(S.visual === "classic" ? "color" : "classic"); });
 document.getElementById("btn-quality").addEventListener("click", () => { audio.unlock(); setQuality(S.quality === "low" ? "high" : "low"); });
+document.getElementById("btn-diff").addEventListener("click", () => { audio.unlock(); setDiff(S.diff === "easy" ? "normal" : "easy"); });
 document.addEventListener("pointerdown", () => audio.unlock(), { passive: true });
 document.getElementById("view-hub").addEventListener("click", onHubClick);
 document.getElementById("modal").addEventListener("click", onModalClick);
@@ -3119,6 +3197,8 @@ if (settings && settings.visual) setVisual(settings.visual);
 else setVisual("color");
 if (settings && settings.quality) setQuality(settings.quality);
 else setQuality(defaultQuality());
+if (settings && settings.diff) setDiff(settings.diff);
+else setDiff("normal");
 if (settings && settings.muted) audio.setMuted(true);
 syncMute();
 if (loadJSON(SAVE_KEY, null)) document.getElementById("btn-continue").hidden = false;
@@ -3151,6 +3231,7 @@ window.__LUNAR__ = {
   distress: distress,
   setVisual: setVisual,
   setQuality: setQuality,
+  setDiff: setDiff,
   skipHowTo: hideHowTo,
   pause: togglePause,
   SAFE_VY: SAFE_VY
